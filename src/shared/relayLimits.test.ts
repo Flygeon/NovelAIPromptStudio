@@ -1,8 +1,17 @@
 import { expect, it } from 'vitest';
 import { constrainNaiRequest, fitRelaySize, relayNaiLimitsFor } from './relayLimits';
+import { resolveRelayEndpoints } from './relay';
+import { relayPresetFor } from './relayPresets';
 
 const address = 'https://api-ai.acofork.com/api/novelai/ai/generate-image';
 const limits = relayNaiLimitsFor(address)!;
+
+it('resolves the saved 2x address to its preset and single endpoint', () => {
+  expect(relayPresetFor(address)?.id).toBe('2x');
+  expect(relayPresetFor(address)?.drawModels).toBe(true);
+  expect(resolveRelayEndpoints(address).generate).toBe(address);
+  expect(resolveRelayEndpoints(address).stream).toBe(false);
+});
 
 it('recognizes the 2x relay and its fixed canvas ladder', () => {
   expect(limits.steps).toBe(28);
