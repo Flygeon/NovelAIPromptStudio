@@ -70,6 +70,22 @@ jobs:
       - name: Package Windows installer
         run: npm run package -- --win --x64
 
+      # The main process imports src/shared/*.ts at runtime, so every file declared in
+      # package.json build.files has to end up inside app.asar.
+      - name: Verify packaged shared modules
+        shell: pwsh
+        run: |
+          $asar = 'release/win-unpacked/resources/app.asar'
+          if (-not (Test-Path $asar)) { throw "app.asar not found at $asar" }
+          $expected = @((Get-Content package.json -Raw | ConvertFrom-Json).build.files) |
+            Where-Object { $_ -like 'src/shared/*.ts' }
+          $list = @(& npx --no-install asar list $asar) -replace '\\', '/'
+          if (-not $list) { throw 'asar list returned nothing' }
+          foreach ($file in $expected) {
+            if (-not ($list -match [regex]::Escape($file))) { throw "$file is missing from app.asar" }
+          }
+          Write-Host "app.asar contains all $($expected.Count) declared src/shared modules"
+
       - name: Upload installer
         uses: actions/upload-artifact@v7
         with:
