@@ -11,8 +11,10 @@ import { ContextMenu, MenuPop } from '../kit/menu';
 import { useNotifications } from '../kit/toast';
 import { useSwap } from '../kit/motion';
 import type { CommandTab } from '../shared/commands';
+import { drawModelSpec, isDrawModel } from '../shared/drawModels';
 import type { GenerationEstimate } from '../shared/generation';
 import { quotaText } from '../shared/relayPresets';
+import { relayNaiLimitsFor } from '../shared/relayLimits';
 import { MAX_GENERATION_AREA as MAX_AREA, fitGenerationSize } from '../shared/generationSize';
 const norm = (n: string) => Math.min(2048, Math.max(64, Math.round(Number(n) / 64) * 64));
 const PRESETS = [
@@ -21,6 +23,8 @@ const PRESETS = [
   ['方图', 1024, 1024],
 ] as const;
 const free = (w: number, h: number) => w * h <= 1024 * 1024;
+/** 档位的名字：按宽高比叫竖图 / 横图 / 方图，和上面三个预设一致 */
+const orientation = (w: number, h: number) => (w > h ? '横图' : w < h ? '竖图' : '方图');
 
 /** 没有配置 NovelAI 账号时：底栏只有"生成"，点了在按钮上方弹出引导。 */
 export function GenerationSetup({ onConfigure }: { onConfigure: () => void }) {
@@ -279,6 +283,17 @@ export function GenerationBar({
   const params = tab.project?.params,
     refs = tab.project?.references;
   const steps = Number(params?.steps ?? m?.steps);
+  // 绘图模型只有提示词和画幅（shared/drawModels.ts）；2x 的 NAI 兼容接口只放行三种画幅（shared/relayLimits.ts）
+  const model = params?.model;
+  const draw = isDrawModel(model);
+  const relayLimit = relay && !draw ? relayNaiLimitsFor(state.settings.relay?.baseUrl || '') : null;
+  const sizePresets: readonly (readonly [string, number, number])[] = draw
+    ? drawModelSpec(model).sizes.map(([pw, ph]) => [orientation(pw, ph), pw, ph] as const)
+    : relayLimit?.sizes.length
+      ? relayLimit.sizes.map(([pw, ph]) => [orientation(pw, ph), pw, ph] as const)
+      : PRESETS;
+  // Seedream 没有公布像素档位，尺寸由服务端决定，不列尺寸选择
+  const sizeShown = sizePresets.length > 0;
   const why = [
     !free(w, h) ? `尺寸 ${w}×${h} 超过 1024×1024` : '',
     steps > 28 ? `步数 ${steps} 超过 28` : '',
@@ -294,6 +309,7 @@ export function GenerationBar({
   const fix = PRESETS.find(([, pw, ph]) => Math.sign(pw - ph) === Math.sign(w - h))!;
   const banner =
     !relay &&
+    !draw &&
     !!estimate &&
     !estimate.free &&
     !estimate.unavailable &&
@@ -312,12 +328,14 @@ export function GenerationBar({
         : busyElsewhere
           ? '已有任务在生成，将排在其后'
           : '');
-  const sizeItems = [
-    ...(original && !PRESETS.some(([, pw, ph]) => pw === original.width && ph === original.height)
-      ? [['原图', original.width, original.height] as const]
-      : []),
-    ...PRESETS,
-  ];
+  // 绘图模型的档位是固定像素，不列"原图"
+  const originalItem =
+    original &&
+    !draw &&
+    !sizePresets.some(([, pw, ph]) => pw === original.width && ph === original.height)
+      ? (['原图', original.width, original.height] as const)
+      : null;
+  const sizeItems = [...(originalItem ? [originalItem] : []), ...sizePresets];
   const listed = sizeItems.some(([, pw, ph]) => pw === w && ph === h);
   const cw = custom ? norm(custom.w) : 0,
     ch = custom ? norm(custom.h) : 0,
@@ -368,76 +386,78 @@ export function GenerationBar({
               data-enter="fade"
               style={{ flexWrap: 'nowrap' }}
             >
-              <span className={`field sm seedf ${seedText !== null ? 'editing' : ''}`}>
-                <button
-                  ref={seedBtn}
-                  className={`seed-t ${seedPop ? 'is-hover' : ''}`}
-                  aria-label={seed === null ? '固定 Seed' : '改为随机'}
-                  data-tip={
-                    seedPop
-                      ? undefined
-                      : seed === null
-                        ? 'Seed 随机 · 点击固定为上一张图的 Seed'
-                        : `Seed ${seed} · 点击改为随机`
-                  }
-                  onPointerEnter={(e) => {
-                    // 数值收起来了的时候，点它是打开浮层
-                    const val = e.currentTarget.parentElement?.querySelector('.seed-val');
-                    if (seedPop) return;
-                    e.currentTarget.dataset.tip =
-                      val && getComputedStyle(val).display === 'none'
-                        ? `Seed ${seed ?? '随机'} · 点击修改`
+              {!draw && (
+                <span className={`field sm seedf ${seedText !== null ? 'editing' : ''}`}>
+                  <button
+                    ref={seedBtn}
+                    className={`seed-t ${seedPop ? 'is-hover' : ''}`}
+                    aria-label={seed === null ? '固定 Seed' : '改为随机'}
+                    data-tip={
+                      seedPop
+                        ? undefined
                         : seed === null
                           ? 'Seed 随机 · 点击固定为上一张图的 Seed'
-                          : `Seed ${seed} · 点击改为随机`;
-                  }}
-                  onClick={(e) => {
-                    // 数值收起来了（最窄的时候）：打开浮层，不直接切换
-                    const val = e.currentTarget.parentElement?.querySelector('.seed-val');
-                    if (val && getComputedStyle(val).display === 'none') {
-                      setSeedDraft(seed === null ? '' : String(seed));
-                      setSeedPop(!seedPop);
-                      return;
+                          : `Seed ${seed} · 点击改为随机`
                     }
-                    setSeedText(null);
-                    setSeed(seed === null ? Number(m?.seed || 0) : null);
-                  }}
-                >
-                  <Icon name={seed === null ? 'shuffle-line' : 'lock-line'} />
-                </button>
-                <span className="muted seed-lbl">Seed</span>
-                {seedText !== null ? (
-                  <input
-                    className="seed-val mono"
-                    autoFocus
-                    inputMode="numeric"
-                    value={seedText}
-                    placeholder="随机"
-                    aria-label="Seed"
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(e) => setSeedText(e.target.value)}
-                    onBlur={() => commitSeed(true)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === 'Escape') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        commitSeed(e.key === 'Enter');
-                      }
+                    onPointerEnter={(e) => {
+                      // 数值收起来了的时候，点它是打开浮层
+                      const val = e.currentTarget.parentElement?.querySelector('.seed-val');
+                      if (seedPop) return;
+                      e.currentTarget.dataset.tip =
+                        val && getComputedStyle(val).display === 'none'
+                          ? `Seed ${seed ?? '随机'} · 点击修改`
+                          : seed === null
+                            ? 'Seed 随机 · 点击固定为上一张图的 Seed'
+                            : `Seed ${seed} · 点击改为随机`;
                     }}
-                  />
-                ) : (
-                  <button
-                    className={`seed-val mono ${seed === null ? 'rand' : ''}`}
-                    data-tip="点击输入 Seed，清空就是随机"
-                    onClick={() => setSeedText(seed === null ? '' : String(seed))}
+                    onClick={(e) => {
+                      // 数值收起来了（最窄的时候）：打开浮层，不直接切换
+                      const val = e.currentTarget.parentElement?.querySelector('.seed-val');
+                      if (val && getComputedStyle(val).display === 'none') {
+                        setSeedDraft(seed === null ? '' : String(seed));
+                        setSeedPop(!seedPop);
+                        return;
+                      }
+                      setSeedText(null);
+                      setSeed(seed === null ? Number(m?.seed || 0) : null);
+                    }}
                   >
-                    {seed ?? '随机'}
+                    <Icon name={seed === null ? 'shuffle-line' : 'lock-line'} />
                   </button>
-                )}
-              </span>
+                  <span className="muted seed-lbl">Seed</span>
+                  {seedText !== null ? (
+                    <input
+                      className="seed-val mono"
+                      autoFocus
+                      inputMode="numeric"
+                      value={seedText}
+                      placeholder="随机"
+                      aria-label="Seed"
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(e) => setSeedText(e.target.value)}
+                      onBlur={() => commitSeed(true)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          commitSeed(e.key === 'Enter');
+                        }
+                      }}
+                    />
+                  ) : (
+                    <button
+                      className={`seed-val mono ${seed === null ? 'rand' : ''}`}
+                      data-tip="点击输入 Seed，清空就是随机"
+                      onClick={() => setSeedText(seed === null ? '' : String(seed))}
+                    >
+                      {seed ?? '随机'}
+                    </button>
+                  )}
+                </span>
+              )}
               <Pop
-                open={seedPop}
+                open={!draw && seedPop}
                 onClose={() => {
                   saveSeedDraft();
                   setSeedPop(false);
@@ -491,17 +511,19 @@ export function GenerationBar({
                   固定时用这里的数值，清空就是随机。只收 0 到 4294967295 的整数。
                 </span>
               </Pop>
-              <button
-                className="field sm size-btn"
-                data-trigger="size"
-                data-tip="尺寸"
-                onClick={() => setSizeMenu(!sizeMenu)}
-              >
-                <Icon name="aspect-ratio-line" />
-                <span className="mono">
-                  {w}×{h}
-                </span>
-              </button>
+              {sizeShown && (
+                <button
+                  className="field sm size-btn"
+                  data-trigger="size"
+                  data-tip="尺寸"
+                  onClick={() => setSizeMenu(!sizeMenu)}
+                >
+                  <Icon name="aspect-ratio-line" />
+                  <span className="mono">
+                    {w}×{h}
+                  </span>
+                </button>
+              )}
               <span
                 className={`stepper count-step ${continuous ? 'cont' : ''}`}
                 data-tip={
@@ -604,24 +626,29 @@ export function GenerationBar({
                 const off = starting || !estimate || !!unavailable || short;
                 return (
                   <>
-                    {relay ? (
+                    {relay && (
                       <span
                         className="cost"
                         data-tip={
-                          lastQuota != null
-                            ? '上一张在中转站扣的额度，数字和它网站上显示的一样'
-                            : '中转站按它自己的价格计费'
+                          draw
+                            ? undefined
+                            : lastQuota != null
+                              ? '上一张在中转站扣的额度，数字和它网站上显示的一样'
+                              : '中转站按它自己的价格计费'
                         }
                       >
                         <b>中转站</b>
-                        <span>
-                          {progress ||
-                            (lastQuota != null
-                              ? `上一张 ${quotaText(lastQuota)} 额度`
-                              : '按张计费')}
-                        </span>
+                        {(progress || !draw) && (
+                          <span>
+                            {progress ||
+                              (lastQuota != null
+                                ? `上一张 ${quotaText(lastQuota)} 额度`
+                                : '按张计费')}
+                          </span>
+                        )}
                       </span>
-                    ) : (
+                    )}
+                    {!relay && !draw && (
                       <span
                         className={`cost ${short ? 'short' : ''}`}
                         data-tip={
@@ -687,7 +714,7 @@ export function GenerationBar({
         ]}
       />
       <MenuPop
-        open={sizeMenu && !custom}
+        open={sizeShown && sizeMenu && !custom}
         onClose={() => setSizeMenu(false)}
         anchor='[data-trigger="size"]'
         place="above-left"
@@ -726,7 +753,7 @@ export function GenerationBar({
         ]}
       />
       <Pop
-        open={!!custom}
+        open={sizeShown && !!custom}
         onClose={() => setCustom(null)}
         anchor='[data-trigger="size"]'
         place="above-left"

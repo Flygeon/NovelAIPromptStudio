@@ -121,6 +121,9 @@ async function setup(size = [512, 512]) {
   };
 }
 
+const taleapiAddress = RELAY_PRESETS.find((preset) => preset.id === 'taleapi').address;
+const hamuboxAddress = RELAY_PRESETS.find((preset) => preset.id === 'hamubox').address;
+
 const relayCases = [
   ['nai-diffusion-5-full', 'nai-diffusion-5-full'],
   ['nai-diffusion-5-curated', 'nai-diffusion-4-5-curated'],
@@ -128,7 +131,7 @@ const relayCases = [
   ['nai-diffusion-4-curated-preview', 'nai-diffusion-4-curated-preview'],
   ['nai-diffusion-4-5-full', 'nai-diffusion-4-5-full'],
 ].flatMap(([model, baseModel]) =>
-  [RELAY_PRESETS[0].address, RELAY_PRESETS[1].address, 'https://example.com'].map((baseUrl) => ({
+  [taleapiAddress, hamuboxAddress, 'https://example.com'].map((baseUrl) => ({
     model,
     baseModel,
     baseUrl,
@@ -154,7 +157,7 @@ it.each(relayCases)(
       const input = { tabId: f.input.tabId, imageId: f.source.id, rect, mask };
       f.preferences.saveRelay({ baseUrl, key: 'acceptance-token', models: [baseModel] });
       f.preferences.saveConnection('relay');
-      const allowed = baseUrl === RELAY_PRESETS[0].address;
+      const allowed = baseUrl === taleapiAddress;
       const estimate = await f.call('generate.estimate-inpaint', {
         tabId: input.tabId,
         imageId: input.imageId,

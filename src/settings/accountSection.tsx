@@ -420,14 +420,18 @@ function Relay({ onSaved }: { onSaved?: () => void }) {
     };
   }, [usageTick]);
   const models = saved?.models ?? null;
+  // 另有绘图接口的站，读不到的是 NAI 模型列表；它放行哪些写在预设说明里，别写"所有模型都可以选"
+  const noModels = preset?.drawModels
+    ? '没读到这个中转站的 NAI 模型列表，它没有的会在生成时报错'
+    : '没读到这个中转站有哪些模型，所有模型都可以选；它没有的会在生成时报错';
   const result = tested
     ? tested.models
       ? `连接成功 · 可以用：${modelNames(tested.models)}`
-      : '没读到这个中转站有哪些模型，所有模型都可以选；它没有的会在生成时报错'
+      : noModels
     : active && !dirty
       ? models
         ? `可以用：${modelNames(models)}`
-        : '没读到这个中转站有哪些模型，所有模型都可以选；它没有的会在生成时报错'
+        : noModels
       : '';
   const tip = !url.trim() ? '先填地址' : !ready ? '先填 Key' : undefined;
   const savedHint = (id: string) => (slotOf(id)?.hasKey ? '已存 Key' : undefined);

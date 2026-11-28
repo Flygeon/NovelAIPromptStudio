@@ -20,6 +20,7 @@ import { prepareBaseImage } from './baseImage.js';
 import { preciseImage } from './vibeLibrary.js';
 import { preciseKind, MODEL_CAPS } from '../src/shared/params.ts';
 import { fitGenerationSize } from '../src/shared/generationSize.ts';
+import { fitDrawSize } from '../src/shared/drawModels.ts';
 
 export async function buildProjectRequest(
   project,
@@ -34,6 +35,50 @@ export async function buildProjectRequest(
   const medium = settings.effort === 'Medium',
     model = settings.model + (medium ? '-medium' : '');
   const caps = MODEL_CAPS[settings.model];
+  const raw = rawParameters(p);
+  const scopes = getPromptScopes(p);
+  const text = (key, fallback) => {
+    const s = scopes.find((s) => s.key === key);
+    const value = stripAutomaticAtBoundary(
+      fallback,
+      s?.automation,
+      generationModel(
+        p.prompt_structure?.novelai_auto?.model || raw.model_name || raw.model || p.metadata.model,
+      ),
+    );
+    return promptForTransmission(value || '', p, key);
+  };
+  if (caps.draw) {
+    if ((p.prompt_structure?.characters.length || 0) > 0)
+      throw new Error('这些模型不支持角色提示词');
+    // 绘图接口只收提示词，底图和参考图发不出去，别让界面上的选择悄悄失效
+    if (refs.base) throw new Error('这些模型不支持底图');
+    if (refs.vibes.length || refs.precise.some((r) => r.thumbnail))
+      throw new Error('这些模型不支持参考图');
+    const prompt = text('base:prompt', p.metadata.prompt_raw);
+    const size = fitDrawSize(
+      settings.model,
+      Number(p.metadata.width) || 832,
+      Number(p.metadata.height) || 1216,
+    );
+    return {
+      request: {
+        action: 'generate',
+        input: prompt,
+        model,
+        parameters: { ...size, prompt },
+        draw: { model, prompt, ...size },
+      },
+      pendingEncodes: 0,
+      project: {
+        ...p,
+        metadata: template.metadata,
+        prompt_structure: template.prompt_structure,
+        tags: template.tags,
+      },
+      random: resolved.record,
+    };
+  }
   const precise = refs.precise.filter(
     (r) => r.thumbnail && (caps.precise?.outfit || r.type !== 'costume'),
   );
@@ -48,22 +93,9 @@ export async function buildProjectRequest(
     throw new Error('这个模型不支持参考图');
   if ((p.prompt_structure?.characters.length || 0) > MODEL_CAPS[settings.model].maxCharacters)
     throw new Error('角色数量超过模型上限');
-  const raw = rawParameters(p);
   // Reference arrays are reconstructed from the draft; removed references must not reappear.
   for (const key of Object.keys(raw))
     if (key.startsWith('reference_') || key.startsWith('director_reference_')) delete raw[key];
-  const scopes = getPromptScopes(p);
-  const text = (key, fallback) => {
-    const s = scopes.find((s) => s.key === key);
-    const value = stripAutomaticAtBoundary(
-      fallback,
-      s?.automation,
-      generationModel(
-        p.prompt_structure?.novelai_auto?.model || raw.model_name || raw.model || p.metadata.model,
-      ),
-    );
-    return promptForTransmission(value || '', p, key);
-  };
   let prompt = text('base:prompt', p.metadata.prompt_raw),
     negative = medium ? '' : text('base:undesired', p.metadata.negative_prompt);
   ({ prompt, negative } = expandDraftAutomaticPrompt(

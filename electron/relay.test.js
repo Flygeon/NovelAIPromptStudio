@@ -28,17 +28,15 @@ it('keeps TaleAPI ordinary generation and official request objects unchanged', a
 });
 
 it('checks TaleAPI infill against base models without broadening other relay rules', () => {
+  const taleapi = RELAY_PRESETS.find((preset) => preset.id === 'taleapi').address,
+    other = RELAY_PRESETS.find((preset) => preset.id === 'hamubox').address;
   const request = { action: 'infill', model: 'nai-diffusion-4-curated-inpainting' };
-  for (const baseUrl of [
-    RELAY_PRESETS[0].address,
-    RELAY_PRESETS[1].address,
-    'https://example.com',
-  ]) {
+  for (const baseUrl of [taleapi, other, 'https://example.com']) {
     const settings = {
       connection: 'relay',
       relay: { baseUrl, models: ['nai-diffusion-4-curated-preview'] },
     };
-    if (baseUrl === RELAY_PRESETS[0].address) {
+    if (baseUrl === taleapi) {
       expect(() => checkRelayRequest(settings, request)).not.toThrow();
       expect(() => checkRelayRequest(settings, request, 1)).toThrow('新的 Vibe');
     } else expect(() => checkRelayRequest(settings, request)).toThrow('中转站没有这个模型');

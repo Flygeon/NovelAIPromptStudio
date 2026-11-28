@@ -121,6 +121,23 @@ describe('generation response content detection', () => {
   it('requires a final image', async () => {
     await expect(client(intermediate).generate(request())).rejects.toThrow('生成结果没有 PNG');
   });
+  it('unwraps base64 images from JSON responses', async () => {
+    for (const body of [
+      { b64_json: png.toString('base64') },
+      { data: [{ b64_json: png.toString('base64') }] },
+    ])
+      expect(await client(JSON.stringify(body), 'application/json').generate(request())).toEqual(
+        png,
+      );
+  });
+  it('rejects a JSON base64 payload that is not a PNG', async () => {
+    const body = JSON.stringify({
+      data: [{ b64_json: Buffer.from('not-a-png').toString('base64') }],
+    });
+    await expect(client(body, 'application/json').generate(request())).rejects.toThrow(
+      '中转站没有返回图片',
+    );
+  });
   it.each(['relay', 'official'])(
     'diagnoses unknown %s content without secrets or changed metadata',
     async (connection) => {

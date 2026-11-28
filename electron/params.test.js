@@ -118,7 +118,7 @@ describe('parameter metadata and request contracts', () => {
       db.close();
     }
   });
-  for (const model of Object.keys(MODEL_CAPS))
+  for (const model of Object.keys(MODEL_CAPS).filter((id) => !MODEL_CAPS[id].draw))
     it(`restores and builds ${model}`, async () => {
       const p = fixture(model, {
         steps: 23,
@@ -510,4 +510,39 @@ it('rejects information-only embedded Vibes instead of silently dropping them', 
   } finally {
     db.close();
   }
+});
+
+describe('draw model requests', () => {
+  it('sends only the prompt and a published size', async () => {
+    const p = fixture('anima');
+    p.metadata.width = 900;
+    p.metadata.height = 1300;
+    const { request, pendingEncodes } = await buildProjectRequest(p, blankLibrary, { seed: 123 });
+    expect(request).toEqual({
+      action: 'generate',
+      input: 'synthetic shape',
+      model: 'anima',
+      parameters: { width: 832, height: 1216, prompt: 'synthetic shape' },
+      draw: { model: 'anima', prompt: 'synthetic shape', width: 832, height: 1216 },
+    });
+    expect(pendingEncodes).toBe(0);
+  });
+  it('defaults to 832x1216 and rejects character prompts', async () => {
+    const p = fixture('wai');
+    delete p.metadata.width;
+    delete p.metadata.height;
+    expect((await buildProjectRequest(p, blankLibrary)).request.draw).toMatchObject({
+      width: 832,
+      height: 1216,
+    });
+    const character = fixture('wai', {
+      v4_prompt: {
+        caption: { base_caption: 'synthetic shape', char_captions: [{ char_caption: 'robot' }] },
+      },
+    });
+    expect(character.prompt_structure.characters).toHaveLength(1);
+    await expect(buildProjectRequest(character, blankLibrary)).rejects.toThrow(
+      '这些模型不支持角色提示词',
+    );
+  });
 });

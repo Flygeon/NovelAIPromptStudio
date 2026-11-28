@@ -18,9 +18,19 @@ export interface RelayPreset {
    * 判断能不能重绘也按基础模型（TaleAPI 10-28 的约定；它支持官方 -inpainting 名后删掉）
    */
   inpaintBaseModel?: true;
+  /** 这个站另有通用绘图接口（Anima / WAI / MOSS / Seedream），地址见 shared/drawModels.ts */
+  drawModels?: true;
 }
 
 export const RELAY_PRESETS: readonly RelayPreset[] = [
+  {
+    id: '2x',
+    name: '2x（AcoFork）',
+    address: 'https://api-ai.acofork.com/api/novelai/ai/generate-image',
+    site: 'https://2x.nz/create/api/',
+    note: 'NAI 只放行 4.5（NAI 5 要累计充值 ¥6）：只有三种预设画幅、固定 28 步、单张，不能图生图、重绘、扩图和 Vibe；另有 Anima / WAI / MOSS / Seedream 四个模型走它自己的绘图接口',
+    drawModels: true,
+  },
   {
     id: 'taleapi',
     name: 'TaleAPI',

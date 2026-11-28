@@ -10,6 +10,8 @@ import { extractDirectorPngs, DIRECTOR_ZIP_LIMITS } from './directorZip.js';
 import { validParameterNumber, MEDIUM_FIXED } from '../src/shared/params.ts';
 import { CommandError } from './commands/registry.js';
 import { expandV5AutomaticPrompt } from '../src/lib/novelaiAutoPrompt.js';
+import { drawApiUrl, drawRequestBody } from '../src/shared/drawModels.ts';
+import { relayPresetFor } from '../src/shared/relayPresets.ts';
 
 // Explicit allowlists: image metadata also contains internal, non-request fields.
 const COMMON = [
@@ -532,23 +534,32 @@ export function createNovelAIClient({
           } catch {
             /* Not JSON. */
           }
+          // 2x 的通用绘图接口回 {data:[{b64_json}]}；解不出 PNG 就当没有图，用原来的错误
+          const encoded = body?.b64_json ?? body?.data?.[0]?.b64_json;
+          if (typeof encoded === 'string') {
+            const image = Buffer.from(encoded, 'base64');
+            if (isPng(image)) final = image;
+          }
           const reason = serverReason(body, secret);
           const source = connection === 'relay' ? '中转站' : 'NovelAI';
-          if (json)
+          if (json) {
+            if (!final)
+              throw new Error(
+                connection === 'relay'
+                  ? reason
+                    ? `中转站没有返回图片：${reason}。请检查中转站地址是否完整`
+                    : '中转站没有返回图片，请检查中转站地址是否完整'
+                  : reason
+                    ? `NovelAI 没有返回图片：${reason}`
+                    : '生成结果不是有效的 ZIP',
+              );
+          } else {
+            const safeType = serverReason({ message: contentType }, secret) || '没有 content-type';
+            const hex = buffer.subarray(0, 16).toString('hex').match(/../g)?.join(' ') || '';
             throw new Error(
-              connection === 'relay'
-                ? reason
-                  ? `中转站没有返回图片：${reason}。请检查中转站地址是否完整`
-                  : '中转站没有返回图片，请检查中转站地址是否完整'
-                : reason
-                  ? `NovelAI 没有返回图片：${reason}`
-                  : '生成结果不是有效的 ZIP',
+              `${source}返回的内容无法识别（HTTP ${response.status}，${safeType}，开头 ${hex}）`,
             );
-          const safeType = serverReason({ message: contentType }, secret) || '没有 content-type';
-          const hex = buffer.subarray(0, 16).toString('hex').match(/../g)?.join(' ') || '';
-          throw new Error(
-            `${source}返回的内容无法识别（HTTP ${response.status}，${safeType}，开头 ${hex}）`,
-          );
+          }
         }
       }
       if (!final) throw new Error('生成结果没有 PNG');
@@ -559,7 +570,7 @@ export function createNovelAIClient({
       await reader?.return?.();
     }
   }
-  async function send(endpoint, body) {
+  async function send(endpoint, body, headers = {}) {
     let secret;
     try {
       secret = await token();
@@ -570,6 +581,7 @@ export function createNovelAIClient({
         headers: {
           Authorization: `Bearer ${secret}`,
           ...(body ? { 'Content-Type': 'application/json' } : {}),
+          ...headers,
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
         signal: AbortSignal.timeout(180000),
@@ -666,6 +678,17 @@ export function createNovelAIClient({
         parameters,
       });
       return imageResponse(response, request.parameters.steps, onProgress);
+    },
+    draw: async (request, onProgress = () => {}) => {
+      if (!relay || !relayPresetFor(relay.address)?.drawModels)
+        throw new CommandError('unsupported', '这些模型只能在 2x 中转站上用');
+      const { model, prompt, width, height } = request.draw;
+      const response = await send(
+        drawApiUrl(baseUrl),
+        drawRequestBody(model, prompt, width, height),
+        { 'Idempotency-Key': crypto.randomUUID() },
+      );
+      return imageResponse(response, 1, onProgress);
     },
   };
 }

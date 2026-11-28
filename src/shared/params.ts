@@ -1,14 +1,18 @@
+import type { DrawModelId } from './drawModels';
+
 // 第二层：参数与参考（1.4，doc/design.md 2.26；事实依据 doc/research/1.4-1.5-接口调研.md 第 1–5、7 节）。
 // 界面和命令层共用这一份：模型能力表、参数和参考图的数据形状。只放数据，不放逻辑。
 
-/** 能生成的六个模型（API 名称）。V5 Full 的 Effort Medium 不是单独的一项，是 effort: 'Medium' */
-export type ModelId =
+/** NAI 的六个模型（API 名称）。V5 Full 的 Effort Medium 不是单独的一项，是 effort: 'Medium' */
+export type NaiModelId =
   | 'nai-diffusion-5-full'
   | 'nai-diffusion-5-curated'
   | 'nai-diffusion-4-5-full'
   | 'nai-diffusion-4-5-curated'
   | 'nai-diffusion-4-full'
   | 'nai-diffusion-4-curated-preview';
+/** 能生成的模型：NAI 六个，加上 2x 通用绘图接口的那几个（doc/2x.md） */
+export type ModelId = NaiModelId | DrawModelId;
 export type Effort = 'High' | 'Medium';
 export type Sampler =
   | 'k_euler_ancestral'
@@ -27,6 +31,8 @@ export interface ModelCaps {
   id: ModelId;
   /** 界面上的名字 */
   name: string;
+  /** 走 2x 的通用绘图接口，没有 NAI 的采样、参考、重绘这一套 */
+  draw?: boolean;
   /** 只有 V5 Full 有 Effort（Medium 固定 14 步、Euler Ancestral、负面预设 Heavy，不用自定义负面提示词，没有 Rescale） */
   effort: boolean;
   /** 噪声计划能不能调（V5 不能调，请求固定 karras） */
@@ -151,6 +157,66 @@ export const MODEL_CAPS: Record<ModelId, ModelCaps> = {
     inpaint: true,
     img2img: false,
     defaults: { steps: 23, scale: 5.5 },
+  },
+  anima: {
+    id: 'anima',
+    name: 'Anima',
+    draw: true,
+    effort: false,
+    noise: false,
+    qualities: ['None'],
+    ucPresets: ['None'],
+    maxCharacters: 0,
+    references: false,
+    precise: null,
+    inpaint: false,
+    img2img: false,
+    defaults: { steps: 28, scale: 5 },
+  },
+  wai: {
+    id: 'wai',
+    name: 'WAI',
+    draw: true,
+    effort: false,
+    noise: false,
+    qualities: ['None'],
+    ucPresets: ['None'],
+    maxCharacters: 0,
+    references: false,
+    precise: null,
+    inpaint: false,
+    img2img: false,
+    defaults: { steps: 28, scale: 5 },
+  },
+  moss: {
+    id: 'moss',
+    name: 'MOSS',
+    draw: true,
+    effort: false,
+    noise: false,
+    qualities: ['None'],
+    ucPresets: ['None'],
+    maxCharacters: 0,
+    references: false,
+    precise: null,
+    inpaint: false,
+    img2img: false,
+    defaults: { steps: 28, scale: 5 },
+  },
+  'seedream-5-flash': {
+    id: 'seedream-5-flash',
+    name: 'Seedream 5 Flash',
+    draw: true,
+    effort: false,
+    noise: false,
+    qualities: ['None'],
+    ucPresets: ['None'],
+    maxCharacters: 0,
+    references: false,
+    precise: null,
+    inpaint: false,
+    img2img: false,
+    defaults: { steps: 28, scale: 5 },
   },
 };
 export const MODEL_ORDER: ModelId[] = [

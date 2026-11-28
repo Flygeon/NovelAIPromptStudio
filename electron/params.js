@@ -8,6 +8,7 @@ import {
   NOISE_SCHEDULES,
 } from '../src/shared/params.ts';
 import { generationModel } from './generation.js';
+import { isDrawModelId } from '../src/shared/drawModels.ts';
 import { fingerprintVibe } from './vibes.js';
 
 export const HINTS = {
@@ -87,7 +88,7 @@ export function hydrateParameters(project) {
   const raw = rawParameters(project),
     m = project.metadata;
   const source = raw.model_name || raw.model || m.model;
-  const recognized = generationModel(source);
+  const recognized = isDrawModelId(source) ? source : generationModel(source);
   const model = recognized?.replace(/-medium$/, '') || 'nai-diffusion-5-full';
   const caps = MODEL_CAPS[model];
   const hasGeneration =

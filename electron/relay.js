@@ -22,6 +22,15 @@ export function normalizeRelayUrl(value) {
 }
 
 export function checkRelayRequest(settings, request, pendingEncodes = 0) {
+  // 绘图模型不在中转站的 NAI 模型列表里，改看连接和预设两项是否都对得上
+  if (request.draw) {
+    if (
+      settings.connection !== 'relay' ||
+      !relayPresetFor(settings.relay?.baseUrl ?? '')?.drawModels
+    )
+      throw new Error('这些模型只能在 2x 中转站上用');
+    return;
+  }
   if (settings.connection !== 'relay') return;
   if (
     settings.relay.models !== null &&

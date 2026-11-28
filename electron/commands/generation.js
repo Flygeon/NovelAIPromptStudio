@@ -16,6 +16,7 @@ import {
   ENHANCE_MAGNITUDES,
 } from '../imageOperations.js';
 import { checkRelayRequest, normalizeRelayUrl, relayRequestModel } from '../relay.js';
+import { constrainNaiRequest, relayNaiLimitsFor } from '../../src/shared/relayLimits.ts';
 import { saveWorkbenchImage } from './saveWorkbenchImage.js';
 import { createBlankProject } from '../workbench.js';
 import { buildProjectRequest } from '../parameterRequest.js';
@@ -184,6 +185,14 @@ export function generationCommands({
     }
     return versions.get(current.versionId) || root;
   }
+  // 2x 的 NAI 接口只放行几种参数、固定 28 步单张；绘图请求走它自己的接口，不套这套限制
+  const relayConstrained = (request) => {
+    const limits =
+      settings().connection === 'relay' && !request.draw
+        ? relayNaiLimitsFor(settings().relay.baseUrl)
+        : null;
+    return limits ? constrainNaiRequest(request, limits) : request;
+  };
   async function requestFor(current, fixedSeed = false, explicitSeed) {
     let seed;
     if (fixedSeed) {
@@ -197,6 +206,7 @@ export function generationCommands({
       sample: false,
     });
     checkRelayRequest(settings(), prepared.request, prepared.pendingEncodes);
+    prepared.request = relayConstrained(prepared.request);
     return prepared;
   }
   function protectJobs(jobs) {
@@ -217,9 +227,11 @@ export function generationCommands({
       });
       return request.req_type
         ? api.director(request)
-        : request.action === 'upscale'
-          ? api.upscale(request)
-          : api.generate(request, progress);
+        : request.draw
+          ? api.draw(request, progress)
+          : request.action === 'upscale'
+            ? api.upscale(request)
+            : api.generate(request, progress);
     },
     execute: (job, request, generate, onProgress, publishQueue) => {
       const tracked = (request, progress) => {
@@ -373,7 +385,7 @@ export function generationCommands({
         encode: (body) => client().encodeVibe(body),
       });
       job.random = prepared.random;
-      job.request = prepared.request;
+      job.request = relayConstrained(prepared.request);
       job.project = prepared.project;
       job.referencesPrepared = true;
       emit({ tabId: job.tabId });
@@ -742,6 +754,11 @@ export function generationCommands({
       });
   }
   function checkOperationRelay(request, pending) {
+    // 2x 这类中转站只接文生图，重绘、扩图、放大在发送前就拦下来（shared/relayLimits.ts）
+    const limits =
+      settings().connection === 'relay' ? relayNaiLimitsFor(settings().relay.baseUrl) : null;
+    if (limits && !limits.actions.includes(request.action || 'generate'))
+      throw new Error('这个中转站只支持文生图');
     if (
       request.action === 'infill' &&
       settings().connection === 'relay' &&
