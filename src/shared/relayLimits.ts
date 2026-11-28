@@ -10,8 +10,8 @@
  *   - prefer_brownian、deliberate_euler_ancestral_bug、skip_cfg_above_sigma、tag_hint_* 会被拒；
  *     cfg_rescale、dynamic_thresholding、sampler、noise_schedule、v4_prompt 正常
  */
-import { MODEL_CAPS } from './params';
-import { relayPresetFor } from './relayPresets';
+import { MODEL_CAPS } from './params.ts';
+import { relayPresetFor } from './relayPresets.ts';
 
 export interface RelayNaiLimits {
   /** 这个中转站放行的 NAI 模型 */
